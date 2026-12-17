@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bioluminescent Garden For You</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  body {
+    background: #02050a;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    touch-action: manipulation;
+  }
+
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    cursor: pointer;
+  }
+
+  #message {
+    position: absolute;
+    top: 15%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.95);
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
+    letter-spacing: 0.35em;
+    font-weight: 300;
+    color: #fffbe6;
+    text-shadow:
+      0 0 12px rgba(255, 220, 77, 0.9),
+      0 0 30px rgba(77, 255, 255, 0.55),
+      0 0 60px rgba(255, 180, 40, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 2.5s ease-in-out, transform 2.5s ease-out;
+    text-align: center;
+    padding-left: 0.35em;
+  }
+
+  #message.visible {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  #hint {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.85rem;
+    letter-spacing: 0.15em;
+    color: rgba(180, 255, 240, 0.55);
+    pointer-events: none;
+    transition: opacity 1.5s ease;
+    text-transform: uppercase;
+  }
+
+  #hint.hidden {
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="message">FOR YOU</div>
+<div id="hint">Click or tap anywhere to bloom</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const messageEl = document.getElementById('message');
+const hintEl = document.getElementById('hint');
+
+let w, h;
+let flowers = [];
+let spores = [];
+let grass = [];
+let startTime = performance.now();
+
+function createFlower(options = {}) {
+  const isSunflower = options.isSunflower !== undefined ? options.isSunflower : Math.random() > 0.5;
+  return {
+    type: isSunflower ? 'sunflower' : 'lily',
+    xOffset: options.xOffset !== undefined ? options.xOffset : (Math.random() - 0.5) * w * 0.9,
+    height: options.height !== undefined ? options.height : 180 + Math.random() * 140,
+    curve: options.curve !== undefined ? options.curve : (Math.random() - 0.5) * 110,
+    delay: options.delay !== undefined ? options.delay : 0,
+    scale: options.scale !== undefined ? options.scale : (isSunflower ? 0.7 + Math.random() * 0.4 : 0.65 + Math.random() * 0.35),
+    hueA: 170 + Math.random() * 35,
+    hueB: 255 + Math.random() * 65,
+    swayPhase: Math.random() * Math.PI * 2,
+    spawnTime: options.spawnTime !== undefined ? options.spawnTime : 0,
+    isInteractive: !!options.isInteractive
+  };
+}
+
+function createGarden() {
+  flowers = [];
+  const count = Math.max(12, Math.floor(w / 95));
+
+  for (let i = 0; i < count; i++) {
+    const normalizedX = (i / (count - 1)) - 0.5;
+    const xBase = normalizedX * w * 0.92 + (Math.random() - 0.5) * 45;
+    const centerBias = 1 - Math.abs(normalizedX) * 1.1;
+    const isSunflower = Math.random() > 0.55 || (Math.abs(normalizedX) < 0.08 && i === Math.floor(count / 2));
+
+    const height = (150 + Math.random() * 140 + centerBias * 100) * Math.min(1.15, h / 720);
+    const scale = isSunflower
+      ? 0.65 + Math.random() * 0.4 + centerBias * 0.2
+      : 0.6 + Math.random() * 0.35 + centerBias * 0.15;
+
+    flowers.push(createFlower({
+      isSunflower,
+      xOffset: xBase,
+      height,
+      delay: Math.random() * 2.4 + (isSunflower ? 0.2 : 0.6),
+      scale,
+      spawnTime: 0
+    }));
+  }
+
+  flowers.sort((a, b) => b.height - a.height);
+
+  grass = Array.from({ length: Math.floor(w / 14) }, () => ({
+    x: Math.random() * w,
+    height: 30 + Math.random() * 75,
+    curve: (Math.random() - 0.5) * 35,
+    phase: Math.random() * Math.PI * 2,
+    hue: 155 + Math.random() * 35
+  }));
+
+  spores = Array.from({ length: Math.max(85, Math.floor(w / 12)) }, () => {
+    const hues = [48, 185, 280];
+    return {
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: Math.random() * 2 + 0.6,
+      vx: (Math.random() - 0.5) * 0.45,
+      vy: -Math.random() * 0.6 - 0.15,
+      alpha: Math.random() * 0.8 + 0.2,
+      hue: hues[Math.floor(Math.random() * hues.length)]
+    };
+  });
+}
+
+function resize() {
+  w = canvas.width = window.innerWidth;
+  h = canvas.height = window.innerHeight;
+  createGarden();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Click or tap anywhere to bloom a new flower at that spot
+function bloomAt(clientX, clientY) {
+  const elapsed = (performance.now() - startTime) / 1000;
+  hintEl.classList.add('hidden');
+
+  const xOffset = clientX - w / 2;
+  const targetHeight = Math.max(85, Math.min(h - 60, h - clientY));
+  const isSunflower = Math.random() > 0.45;
+
+  const newFlower = createFlower({
+    isSunflower,
+    xOffset,
+    height: targetHeight,
+    curve: (Math.random() - 0.5) * 70,
+    delay: 0,
+    scale: isSunflower ? 0.72 + Math.random() * 0.35 : 0.68 + Math.random() * 0.32,
+    spawnTime: elapsed,
+    isInteractive: true
+  });
+
+  flowers.push(newFlower);
+  // Keep depth ordering natural while capping max flowers for smooth performance
+  if (flowers.length > 48) {
+    const removeIdx = flowers.findIndex(f => !f.isInteractive);
+    if (removeIdx !== -1) flowers.splice(removeIdx, 1);
+    else flowers.shift();
+  }
+  flowers.sort((a, b) => b.height - a.height);
+
+  // Add a burst of glowing pollen spores where clicked
+  const burstHue = isSunflower ? 48 : newFlower.hueA;
+  for (let i = 0; i < 14; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.6 + Math.random() * 1.8;
+    spores.push({
+      x: clientX,
+      y: clientY,
+      r: Math.random() * 2.2 + 0.8,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 0.5,
+      alpha: 0.95,
+      hue: burstHue,
+      life: 1.0
+    });
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  bloomAt(e.clientX, e.clientY);
+});
+
+function drawLeaf(x, y, angle, size, alpha) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.globalAlpha = alpha;
+
+  const grad = ctx.createLinearGradient(0, 0, size, 0);
+  grad.addColorStop(0, 'rgba(10, 60, 50, 0.9)');
+  grad.addColorStop(1, 'rgba(0, 255, 210, 0.45)');
+
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(size * 0.5, -size * 0.45, size, 0);
+  ctx.quadraticCurveTo(size * 0.5, size * 0.45, 0, 0);
+  ctx.fillStyle = grad;
+  ctx.shadowColor = '#00ffd5';
+  ctx.shadowBlur = 10;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(size * 0.85, 0);
+  ctx.strokeStyle = 'rgba(120, 255, 240, 0.6)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawFlowerHead(x, y, scale, bloom, hueA, hueB, time) {
+  if (bloom <= 0) return;
+  const petalCount = 6;
+  const pulse = 1 + Math.sin(time * 2.5 + x) * 0.04;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * bloom * pulse, scale * bloom * pulse);
+
+  const aura = ctx.createRadialGradient(0, 0, 5, 0, 0, 95);
+  aura.addColorStop(0, `hsla(${hueA}, 100%, 70%, 0.4)`);
+  aura.addColorStop(0.5, `hsla(${hueB}, 90%, 60%, 0.15)`);
+  aura.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, 95, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < petalCount; i++) {
+    ctx.save();
+    ctx.rotate((Math.PI * 2 / petalCount) * i + Math.sin(time + i) * 0.03);
+
+    const pGrad = ctx.createLinearGradient(0, 0, 0, -68);
+    pGrad.addColorStop(0, `hsla(${hueA}, 100%, 88%, 0.95)`);
+    pGrad.addColorStop(0.45, `hsla(${hueA}, 100%, 62%, 0.72)`);
+    pGrad.addColorStop(1, `hsla(${hueB}, 95%, 65%, 0.85)`);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-22, -18, -28, -52, 0, -68);
+    ctx.bezierCurveTo(28, -52, 22, -18, 0, 0);
+    ctx.fillStyle = pGrad;
+    ctx.shadowColor = `hsla(${hueA}, 100%, 70%, 0.85)`;
+    ctx.shadowBlur = 16;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -56);
+    ctx.strokeStyle = `hsla(${hueA}, 100%, 95%, 0.55)`;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI * 2 / 6) * i + 0.25;
+    const len = 26 + (i % 2) * 8;
+    const sx = Math.cos(a) * len;
+    const sy = Math.sin(a) * len;
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(sx, sy);
+    ctx.strokeStyle = 'rgba(200, 255, 255, 0.8)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff9c4';
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 10;
+    ctx.fill();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = '#66ffff';
+  ctx.shadowBlur = 20;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawSunflower(x, y, scale, bloom, time) {
+  if (bloom <= 0) return;
+  const pulse = 1 + Math.sin(time * 2.2 + x * 0.01) * 0.035;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * bloom * pulse, scale * bloom * pulse);
+
+  const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, 115);
+  aura.addColorStop(0, 'rgba(255, 215, 64, 0.5)');
+  aura.addColorStop(0.5, 'rgba(255, 160, 0, 0.16)');
+  aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(0, 0, 115, 0, Math.PI * 2);
+  ctx.fill();
+
+  const backCount = 16;
+  for (let i = 0; i < backCount; i++) {
+    ctx.save();
+    ctx.rotate((Math.PI * 2 / backCount) * i + 0.12 + Math.sin(time * 0.8 + i) * 0.02);
+    const pGrad = ctx.createLinearGradient(0, -18, 0, -76);
+    pGrad.addColorStop(0, '#ff8f00');
+    pGrad.addColorStop(0.6, '#ffc107');
+    pGrad.addColorStop(1, '#fff176');
+
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.bezierCurveTo(-13, -34, -10, -62, 0, -76);
+    ctx.bezierCurveTo(10, -62, 13, -34, 0, -16);
+    ctx.fillStyle = pGrad;
+    ctx.shadowColor = '#ffb300';
+    ctx.shadowBlur = 12;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const frontCount = 16;
+  for (let i = 0; i < frontCount; i++) {
+    ctx.save();
+    ctx.rotate((Math.PI * 2 / frontCount) * i + Math.sin(time * 0.8 + i) * 0.02);
+    const pGrad = ctx.createLinearGradient(0, -18, 0, -68);
+    pGrad.addColorStop(0, '#ffab00');
+    pGrad.addColorStop(0.55, '#ffd740');
+    pGrad.addColorStop(1, '#ffff8d');
+
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.bezierCurveTo(-11, -30, -9, -54, 0, -68);
+    ctx.bezierCurveTo(9, -54, 11, -30, 0, -16);
+    ctx.fillStyle = pGrad;
+    ctx.shadowColor = '#ffea00';
+    ctx.shadowBlur = 14;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const coreGrad = ctx.createRadialGradient(-4, -4, 4, 0, 0, 26);
+  coreGrad.addColorStop(0, '#5d3400');
+  coreGrad.addColorStop(0.7, '#2d1600');
+  coreGrad.addColorStop(1, '#1a0a00');
+  ctx.beginPath();
+  ctx.arc(0, 0, 25, 0, Math.PI * 2);
+  ctx.fillStyle = coreGrad;
+  ctx.shadowColor = '#ff9100';
+  ctx.shadowBlur = 14;
+  ctx.fill();
+
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < 42; i++) {
+    const r = Math.sqrt(i / 42) * 21;
+    const theta = i * goldenAngle;
+    const sx = Math.cos(theta) * r;
+    const sy = Math.sin(theta) * r;
+
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 235, 130, 0.9)' : 'rgba(255, 175, 50, 0.65)';
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function animate(now) {
+  const elapsed = (now - startTime) / 1000;
+
+  const bg = ctx.createRadialGradient(w / 2, h * 0.75, 40, w / 2, h / 2, Math.max(w, h) * 0.8);
+  bg.addColorStop(0, '#071c26');
+  bg.addColorStop(0.55, '#030b14');
+  bg.addColorStop(1, '#010307');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const gGlow = ctx.createLinearGradient(0, h - 220, 0, h);
+  gGlow.addColorStop(0, 'rgba(0, 255, 200, 0)');
+  gGlow.addColorStop(1, 'rgba(0, 255, 180, 0.14)');
+  ctx.fillStyle = gGlow;
+  ctx.fillRect(0, h - 220, w, 220);
+
+  grass.forEach(g => {
+    const sway = Math.sin(elapsed * 1.4 + g.phase) * 8;
+    ctx.beginPath();
+    ctx.moveTo(g.x, h);
+    ctx.quadraticCurveTo(g.x + g.curve * 0.5 + sway * 0.5, h - g.height * 0.5, g.x + g.curve + sway, h - g.height);
+    ctx.strokeStyle = `hsla(${g.hue}, 85%, 45%, 0.45)`;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = `hsla(${g.hue}, 100%, 60%, 0.6)`;
+    ctx.shadowBlur = 6;
+    ctx.stroke();
+  });
+
+  flowers.forEach(f => {
+    const sway = Math.sin(elapsed * 0.9 + f.swayPhase) * 12;
+    const t = Math.max(0, elapsed - f.spawnTime - f.delay);
+    const stemDuration = f.isInteractive ? 0.9 : 1.8;
+    const bloomStart = f.isInteractive ? 0.55 : 1.2;
+    const bloomDuration = f.isInteractive ? 0.9 : 1.5;
+
+    const stemProgress = Math.min(1, t / stemDuration);
+    const bloomProgress = Math.min(1, Math.max(0, (t - bloomStart) / bloomDuration));
+    const easeStem = 1 - Math.pow(1 - stemProgress, 3);
+    const easeBloom = 1 - Math.pow(1 - bloomProgress, 3);
+
+    const startX = w / 2 + f.xOffset;
+    const startY = h;
+    const endX = startX + f.curve * 0.45 + sway * f.scale;
+    const endY = h - f.height * easeStem;
+    const ctrlX = startX + f.curve * 0.7 + sway * 0.4;
+    const ctrlY = h - f.height * 0.55 * easeStem;
+
+    if (stemProgress > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, endX, endY);
+      ctx.strokeStyle = f.type === 'sunflower'
+        ? 'rgba(65, 190, 95, 0.9)'
+        : 'rgba(20, 180, 145, 0.85)';
+      ctx.lineWidth = (f.type === 'sunflower' ? 5 : 3.8) * f.scale;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = f.type === 'sunflower' ? '#76ff03' : '#00ffbf';
+      ctx.shadowBlur = 8;
+      ctx.stroke();
+      ctx.restore();
+
+      const leafAlpha = Math.min(1, Math.max(0, (stemProgress - 0.35) / 0.5));
+      drawLeaf(startX + (ctrlX - startX) * 0.4, h - f.height * 0.28 * easeStem, -0.55, 48 * f.scale, leafAlpha);
+      drawLeaf(startX + (ctrlX - startX) * 0.55, h - f.height * 0.42 * easeStem, -2.55, 42 * f.scale, leafAlpha);
+    }
+
+    if (f.type === 'sunflower') {
+      drawSunflower(endX, endY, f.scale, easeBloom, elapsed);
+    } else {
+      drawFlowerHead(endX, endY, f.scale, easeBloom, f.hueA, f.hueB, elapsed);
+    }
+  });
+
+  // Update & draw floating spores + click burst particles
+  for (let i = spores.length - 1; i >= 0; i--) {
+    const s = spores[i];
+    s.x += s.vx + Math.sin(elapsed + s.y * 0.02) * 0.15;
+    s.y += s.vy;
+
+    if (s.life !== undefined) {
+      s.life -= 0.012;
+      s.alpha = Math.max(0, s.life);
+      if (s.life <= 0) {
+        spores.splice(i, 1);
+        continue;
+      }
+    } else if (s.y < -10) {
+      s.y = h + 10;
+      s.x = Math.random() * w;
+    }
+
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${s.hue}, 100%, 75%, ${s.alpha * (0.6 + 0.4 * Math.sin(elapsed * 2 + s.x))})`;
+    ctx.shadowColor = `hsla(${s.hue}, 100%, 70%, 1)`;
+    ctx.shadowBlur = 8;
+    ctx.fill();
+  }
+
+  if (elapsed > 5.0) {
+    messageEl.classList.add('visible');
+  }
+
+  requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
